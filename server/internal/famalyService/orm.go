@@ -46,3 +46,25 @@ type FamilyMember struct {
 	// Связи через отдельную таблицу
 	Relationships []FamilyRelationship `json:"relationships" gorm:"foreignKey:MemberID"`
 }
+
+// Модель для пользователей системы
+type User struct {
+	ID        uint      `json:"id" gorm:"primaryKey"`
+	Username  string    `json:"username" gorm:"unique;not null"`
+	Email     string    `json:"email" gorm:"unique;not null"`
+	Password  string    `json:"-" gorm:"not null"`            // Не отправляем пароль в JSON
+	Role      string    `json:"role" gorm:"default:'viewer'"` // viewer, editor, admin
+	IsActive  bool      `json:"is_active" gorm:"default:true"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// Модель для сессий пользователей
+type UserSession struct {
+	ID        uint      `json:"id" gorm:"primaryKey"`
+	UserID    uint      `json:"user_id" gorm:"not null"`
+	Token     string    `json:"token" gorm:"unique;not null"`
+	ExpiresAt time.Time `json:"expires_at" gorm:"not null"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}

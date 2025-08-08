@@ -20,8 +20,11 @@ func InitDB() (*gorm.DB, error) {
 		panic("config error db")
 	}
 
+	// Миграция таблиц
 	db.AutoMigrate(&famalyService.FamilyMember{})
 	db.AutoMigrate(&famalyService.FamilyRelationship{})
+	db.AutoMigrate(&famalyService.User{})
+	db.AutoMigrate(&famalyService.UserSession{})
 
 	return db, nil
 }
