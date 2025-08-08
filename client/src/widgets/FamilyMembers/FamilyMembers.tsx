@@ -1,20 +1,29 @@
-import { useState } from "react";
+import React, { useState } from "react";
 import {
-  FamilyMemberStyle,
   FamilyMembersContainer,
+  FamilyMemberStyle,
   ImageMember,
-  MemberDate,
   MemberInfoBlock,
   MemberName,
-  SearchInput,
+  MemberDate,
 } from "./FamalyMembers.styled";
-import { FamilyMember } from "../../shared/types/member";
-import { formatBirthday } from "../../shared/utils/dateUtils";
+import { SearchInput } from "../../shared/ui/SearchInput/SearchInput";
 import { useFamilyMembers } from "../../shared/hooks/useFamilyMembers";
+import { FamilyMember } from "../../shared/types/member";
 
 interface FamilyMembersComponentProps {
-  onEdit: (_id: string | null) => void;
+  onEdit: (id: string | null) => void;
 }
+
+const formatBirthday = (birthday: string) => {
+  if (!birthday) return "";
+  try {
+    const date = new Date(birthday);
+    return date.toLocaleDateString("ru-RU");
+  } catch {
+    return birthday;
+  }
+};
 
 export const FamilyMembers = ({ onEdit }: FamilyMembersComponentProps) => {
   const [searchTerm, setSearchTerm] = useState("");
@@ -31,17 +40,16 @@ export const FamilyMembers = ({ onEdit }: FamilyMembersComponentProps) => {
   return (
     <FamilyMembersContainer>
       <SearchInput
-        type="text"
         placeholder="Поиск по имени..."
         value={searchTerm}
-        onChange={(e) => setSearchTerm(e.target.value)}
+        onChange={setSearchTerm}
       />
       {filteredMembers.map((member: FamilyMember) => (
         <FamilyMemberStyle
-          key={member._id}
-          onClick={() => onEdit(member._id || null)}
+          key={member.id}
+          onClick={() => onEdit(member.id?.toString() || null)}
         >
-          <ImageMember src={member.photoUrl || ""} />
+          <ImageMember src={member.photo_url || ""} />
           <MemberInfoBlock>
             <MemberName>{member.name}</MemberName>
             <MemberDate>{formatBirthday(member.birthday)}</MemberDate>

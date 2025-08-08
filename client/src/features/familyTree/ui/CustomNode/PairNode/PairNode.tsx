@@ -4,6 +4,7 @@ import { Modal, Button, message } from "antd";
 import {
   AgePerson,
   ContainerChild,
+  ContainerPerson,
   FullContainer,
   HandleStyle,
   NamePerson,
@@ -23,12 +24,15 @@ import { deleteFamilyMember } from "../../../../../shared/api/relationshipApi";
 import { formatBirthday } from "../../../../../shared/utils/dateUtils";
 import { FamilyMember } from "../../../../../shared/types/member";
 import { ParentInfoIcon } from "../../../../../shared/ui/ParentInfoIcon/ParentInfoIcon";
+import { useAuth } from "../../../../../shared/context/AuthContext";
+import { AuthModal } from "../../../../../shared/ui/AuthModal/AuthModal";
 
 export const PairNode = memo(({ data }: { data: any }) => {
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isRelationshipModalOpen, setIsRelationshipModalOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [relationshipType, setRelationshipType] = useState<"spouse" | "child">(
     "spouse"
   );
@@ -39,6 +43,7 @@ export const PairNode = memo(({ data }: { data: any }) => {
   const [memberToDelete, setMemberToDelete] = useState<FamilyMember | null>(
     null
   );
+  const { isAuthenticated, hasRole } = useAuth();
 
   const { members = [] } = data;
   const [firstMember, secondMember] = members;
@@ -49,11 +54,11 @@ export const PairNode = memo(({ data }: { data: any }) => {
 
   // Проверяем, нужно ли показать значок с информацией о родителе для каждого члена пары
   const shouldShowParentIconForFirst =
-    firstMember?.lives_with_parents === false &&
-    firstMember?.actual_parent_name;
+    firstMember?.actual_parent_name &&
+    firstMember?.actual_parent_name.trim() !== "";
   const shouldShowParentIconForSecond =
-    secondMember?.lives_with_parents === false &&
-    secondMember?.actual_parent_name;
+    secondMember?.actual_parent_name &&
+    secondMember?.actual_parent_name.trim() !== "";
 
   const handleMemberClick = (memberId: string) => {
     if (!memberId) {
@@ -71,26 +76,39 @@ export const PairNode = memo(({ data }: { data: any }) => {
 
   const handleAddChildren = (e: React.MouseEvent) => {
     e.stopPropagation(); // Предотвращаем открытие модального окна
+
+    if (!isAuthenticated) {
+      setIsAuthModalOpen(true);
+      return;
+    }
+
+    if (!hasRole("editor")) {
+      alert(
+        "У вас нет прав для добавления связей. Требуется роль editor или выше."
+      );
+      return;
+    }
+
     if (!firstMemberId) {
       message.error("Ошибка: ID пользователя не найден");
       return;
     }
     // Используем первого члена пары для создания связи
     const member: FamilyMember = {
-      _id: firstMemberId,
+      id: parseInt(firstMemberId),
       name: firstMember.name,
       birthday: firstMember.birthday,
-      dateOfDeath: firstMember.dateOfDeath || null,
-      mother: firstMember.mother || null,
-      father: firstMember.father || null,
-      spouseId: firstMember.spouseId || null,
-      isDivorced: firstMember.isDivorced || false,
-      photoUrl: firstMember.photoUrl || null,
-      // Новые поля для детей (приоритет snake_case с сервера)
-      livesWithParents: firstMember.lives_with_parents !== false,
-      actualParentId: firstMember.actual_parent_id || null,
-      actualParentName: firstMember.actual_parent_name || null,
-      actualParentInfo: firstMember.actual_parent_info || null,
+      date_of_death: firstMember.date_of_death || null,
+      mother_id: firstMember.mother_id || null,
+      father_id: firstMember.father_id || null,
+      spouse_id: firstMember.spouse_id || null,
+      is_divorced: firstMember.is_divorced || false,
+      photo_url: firstMember.photo_url || null,
+      // Новые поля для детей
+      lives_with_parents: firstMember.lives_with_parents !== false,
+      actual_parent_id: firstMember.actual_parent_id || null,
+      actual_parent_name: firstMember.actual_parent_name || null,
+      actual_parent_info: firstMember.actual_parent_info || null,
     };
     setSelectedMember(member);
     setRelationshipType("child");
@@ -100,6 +118,17 @@ export const PairNode = memo(({ data }: { data: any }) => {
   // Обработчик для кнопки удаления
   const handleDeleteClick = (e: React.MouseEvent, member: FamilyMember) => {
     e.stopPropagation(); // Предотвращаем открытие модального окна
+
+    if (!isAuthenticated) {
+      setIsAuthModalOpen(true);
+      return;
+    }
+
+    if (!hasRole("editor")) {
+      alert("У вас нет прав для удаления. Требуется роль editor или выше.");
+      return;
+    }
+
     if (!member._id) {
       message.error("Ошибка: ID пользователя не найден");
       return;
@@ -120,10 +149,11 @@ export const PairNode = memo(({ data }: { data: any }) => {
       await deleteFamilyMember(memberToDelete._id);
       message.success("Член семьи успешно удален!");
       setIsDeleteModalOpen(false);
-      setMemberToDelete(null);
 
       // Обновляем дерево после удаления
-      // Здесь можно добавить логику обновления дерева
+      if (data.onRelationshipSuccess) {
+        data.onRelationshipSuccess();
+      }
     } catch (error) {
       console.error("Ошибка при удалении:", error);
       message.error("Произошла ошибка при удалении");
@@ -139,52 +169,132 @@ export const PairNode = memo(({ data }: { data: any }) => {
     }
   };
 
+  const handleAuthSuccess = () => {
+    setIsAuthModalOpen(false);
+  };
+
   return (
     <NodeContainer>
-      <Node>
+      <Node onClick={() => handleMemberClick(firstMemberId)}>
         <HandleStyle type="target" position={Position.Top} />
         <FullContainer>
           <ContainerChild>
-            <PairContinerForImageStyle>
+            {firstMember.photo_url ? (
               <NodeImage
-                src={firstMember.photoUrl}
-                alt=""
-                onClick={() =>
-                  firstMemberId && handleMemberClick(firstMemberId)
-                }
-                style={{ cursor: "pointer" }}
+                src={firstMember.photo_url}
+                alt={firstMember.name}
+                onError={(e) => {
+                  const target = e.target as HTMLImageElement;
+                  target.style.display = "none";
+                }}
               />
+            ) : (
+              <div
+                style={{
+                  width: "85px",
+                  height: "85px",
+                  borderRadius: "50%",
+                  background:
+                    "linear-gradient(135deg, rgba(255,255,255,0.2) 0%, rgba(255,255,255,0.1) 100%)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  border: "4px solid rgba(255, 255, 255, 0.4)",
+                  fontSize: "26px",
+                  color: "rgba(255, 255, 255, 0.8)",
+                  fontWeight: "bold",
+                }}
+              >
+                {firstMember.name.charAt(0).toUpperCase()}
+              </div>
+            )}
+            <ContainerPerson>
+              <NamePerson>
+                {firstMember.name
+                  .split(" ")
+                  .map((part: string, index: number) => (
+                    <div
+                      key={index}
+                      style={{
+                        lineHeight: "1.0",
+                        marginBottom:
+                          index < firstMember.name.split(" ").length - 1
+                            ? "2px"
+                            : "0",
+                        fontSize: index === 0 ? "18px" : "16px",
+                        fontWeight: index === 0 ? "700" : "600",
+                      }}
+                    >
+                      {part}
+                    </div>
+                  ))}
+              </NamePerson>
+              <AgePerson>{formatBirthday(firstMember.birthday)}</AgePerson>
+              {firstMember.date_of_death && (
+                <AgePerson>
+                  {formatBirthday(firstMember.date_of_death)}
+                </AgePerson>
+              )}
+            </ContainerPerson>
+          </ContainerChild>
+          <ContainerChild>
+            {secondMember.photo_url ? (
               <NodeImage
-                src={secondMember.photoUrl}
-                alt=""
-                onClick={() =>
-                  secondMemberId && handleMemberClick(secondMemberId)
-                }
-                style={{ cursor: "pointer" }}
+                src={secondMember.photo_url}
+                alt={secondMember.name}
+                onError={(e) => {
+                  const target = e.target as HTMLImageElement;
+                  target.style.display = "none";
+                }}
               />
-            </PairContinerForImageStyle>
-            <PairContinerForInfoUserStyle>
+            ) : (
               <div
-                onClick={() =>
-                  firstMemberId && handleMemberClick(firstMemberId)
-                }
-                style={{ cursor: "pointer" }}
+                style={{
+                  width: "85px",
+                  height: "85px",
+                  borderRadius: "50%",
+                  background:
+                    "linear-gradient(135deg, rgba(255,255,255,0.2) 0%, rgba(255,255,255,0.1) 100%)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  border: "4px solid rgba(255, 255, 255, 0.4)",
+                  fontSize: "26px",
+                  color: "rgba(255, 255, 255, 0.8)",
+                  fontWeight: "bold",
+                }}
               >
-                <NamePerson style={{ color: "red" }}>
-                  {firstMember?.name}
-                </NamePerson>
-                <AgePerson>{formatBirthday(firstMember?.birthday)}</AgePerson>
+                {secondMember.name.charAt(0).toUpperCase()}
               </div>
-              <div
-                onClick={() =>
-                  secondMemberId && handleMemberClick(secondMemberId)
-                }
-                style={{ cursor: "pointer" }}
-              >
-                <NamePerson>{secondMember?.name}</NamePerson>
-                <AgePerson>{formatBirthday(secondMember?.birthday)}</AgePerson>
-              </div>
-            </PairContinerForInfoUserStyle>
+            )}
+            <ContainerPerson>
+              <NamePerson>
+                {secondMember.name
+                  .split(" ")
+                  .map((part: string, index: number) => (
+                    <div
+                      key={index}
+                      style={{
+                        lineHeight: "1.0",
+                        marginBottom:
+                          index < secondMember.name.split(" ").length - 1
+                            ? "2px"
+                            : "0",
+                        fontSize: index === 0 ? "18px" : "16px",
+                        fontWeight: index === 0 ? "700" : "600",
+                      }}
+                    >
+                      {part}
+                    </div>
+                  ))}
+              </NamePerson>
+              <AgePerson>{formatBirthday(secondMember.birthday)}</AgePerson>
+              {secondMember.date_of_death && (
+                <AgePerson>
+                  {formatBirthday(secondMember.date_of_death)}
+                </AgePerson>
+              )}
+            </ContainerPerson>
           </ContainerChild>
         </FullContainer>
         <HandleStyle type="source" position={Position.Bottom} />
@@ -207,30 +317,34 @@ export const PairNode = memo(({ data }: { data: any }) => {
           />
         )}
 
-        {/* Кнопка удаления (сверху справа) */}
-        <DeleteButton
-          onClick={(e) =>
-            handleDeleteClick(e, {
-              _id: firstMemberId,
-              name: firstMember.name,
-              birthday: firstMember.birthday,
-              dateOfDeath: firstMember.dateOfDeath || null,
-              mother: firstMember.mother || null,
-              father: firstMember.father || null,
-              spouseId: firstMember.spouseId || null,
-              isDivorced: firstMember.isDivorced || false,
-              photoUrl: firstMember.photoUrl || null,
-            })
-          }
-          title="Удалить"
-        >
-          ×
-        </DeleteButton>
+        {/* Кнопка удаления (сверху справа) - только для авторизованных пользователей с правами editor */}
+        {isAuthenticated && hasRole("editor") && (
+          <DeleteButton
+            onClick={(e) =>
+              handleDeleteClick(e, {
+                id: parseInt(firstMemberId),
+                name: firstMember.name,
+                birthday: firstMember.birthday,
+                date_of_death: firstMember.date_of_death || null,
+                mother_id: firstMember.mother_id || null,
+                father_id: firstMember.father_id || null,
+                spouse_id: firstMember.spouse_id || null,
+                is_divorced: firstMember.is_divorced || false,
+                photo_url: firstMember.photo_url || null,
+              })
+            }
+            title="Удалить"
+          >
+            ×
+          </DeleteButton>
+        )}
 
-        {/* Кнопка добавления детей (снизу) */}
-        <AddChildrenButton onClick={handleAddChildren} title="Добавить детей">
-          +<ButtonTooltip>Добавить детей</ButtonTooltip>
-        </AddChildrenButton>
+        {/* Кнопка добавления детей (снизу) - только для авторизованных пользователей с правами editor */}
+        {isAuthenticated && hasRole("editor") && (
+          <AddChildrenButton onClick={handleAddChildren} title="Добавить детей">
+            +<ButtonTooltip>Добавить детей</ButtonTooltip>
+          </AddChildrenButton>
+        )}
       </Node>
 
       {selectedMemberId && (
@@ -248,27 +362,23 @@ export const PairNode = memo(({ data }: { data: any }) => {
           member={selectedMember}
           relationshipType={relationshipType}
           onSuccess={handleRelationshipSuccess}
-          isFormerSpouse={false} // Если пара сформирована, то это бывший супруг
-          isForPair={false} // Передаем информацию о том, что это для пары
         />
       )}
+
+      {/* Модальное окно авторизации */}
+      <AuthModal
+        isOpen={isAuthModalOpen}
+        onClose={() => setIsAuthModalOpen(false)}
+        onSuccess={handleAuthSuccess}
+      />
 
       {/* Модальное окно подтверждения удаления */}
       <Modal
         title="Подтверждение удаления"
         open={isDeleteModalOpen}
-        onCancel={() => {
-          setIsDeleteModalOpen(false);
-          setMemberToDelete(null);
-        }}
+        onCancel={() => setIsDeleteModalOpen(false)}
         footer={[
-          <Button
-            key="cancel"
-            onClick={() => {
-              setIsDeleteModalOpen(false);
-              setMemberToDelete(null);
-            }}
-          >
+          <Button key="cancel" onClick={() => setIsDeleteModalOpen(false)}>
             Отмена
           </Button>,
           <Button

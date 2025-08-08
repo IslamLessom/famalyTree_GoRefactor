@@ -1,4 +1,4 @@
-import axios from "axios";
+import { apiClient } from "../../shared/api/apiClient";
 import dagre from "dagre";
 
 const nodeWidth = 300; // Ширина узла
@@ -7,35 +7,37 @@ const horizontalSpacing = 300;
 const verticalSpacing = 200;
 
 interface FamilyMemberPartial {
-  id: string;
+  id: number;
   name: string;
   birthday: string;
   photo_url: string;
-  mother_id: string | null;
-  father_id: string | null;
-  spouse_id: string | null;
+  mother_id: number | null;
+  father_id: number | null;
+  spouse_id: number | null;
   is_divorced?: boolean; // Добавляем поле развода
   gender?: string; // Добавляем поле пола
 }
 
 export async function getFamilyNodes(onRelationshipSuccess?: () => void) {
   try {
-    const familyMembers = (await axios.get("http://localhost:8080/v1/family"))
-      .data;
+    console.log("getFamilyNodes: Starting...");
+    const familyMembers = await apiClient.get("/family");
+    console.log("getFamilyNodes: Received family members:", familyMembers);
 
     // Загружаем все связи из таблицы family_relationships
     const allRelationships: any[] = [];
     for (const member of familyMembers) {
       try {
-        const relationships = await axios.get(
-          `http://localhost:8080/v1/relationships/${member.id}`
+        const relationships = await apiClient.get(
+          `/relationships/${member.id}`
         );
-        allRelationships.push(...relationships.data);
+        allRelationships.push(...relationships);
       } catch (error) {
         // Игнорируем ошибки, если связей нет
       }
     }
 
+    console.log("getFamilyNodes: Processing members for pairs...");
     // Группируем супругов в пары (только не разведенные)
     const spousePairs = new Map<string, FamilyMemberPartial[]>();
     const processedIds = new Set<string>();
@@ -53,9 +55,9 @@ export async function getFamilyNodes(onRelationshipSuccess?: () => void) {
         if (spouse && !processedIds.has(spouseId) && !spouse.is_divorced) {
           // Создаем пару супругов только если оба не разведены
           const pairKey =
-            parseInt(memberId) < parseInt(spouseId)
-              ? `${memberId}-${spouseId}`
-              : `${spouseId}-${memberId}`;
+            member.id < spouse.id
+              ? `${member.id}-${spouse.id}`
+              : `${spouse.id}-${member.id}`;
 
           spousePairs.set(pairKey, [member, spouse]);
           processedIds.add(memberId);

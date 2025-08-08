@@ -1,7 +1,5 @@
-import axios from "axios";
-import { FamilyMember } from "../types/member";
-
-const API_BASE_URL = "http://localhost:8080/v1";
+import { apiClient } from "./apiClient";
+import { FamilyMember, FamilyRelationship } from "../types/member";
 
 // Функция для создания жены/мужа
 export const createSpouse = async (data: {
@@ -9,40 +7,37 @@ export const createSpouse = async (data: {
   birthday: string;
   spouseId: string;
   isDivorced?: boolean;
-  isFormerSpouse?: boolean; // Новый параметр для определения типа супруга
-  existingMemberName?: string; // Имя существующего члена семьи для поиска
-  isForPair?: boolean; // Новый параметр - создаем ли для пары
+  isFormerSpouse?: boolean;
+  existingMemberName?: string;
+  isForPair?: boolean;
 }): Promise<FamilyMember> => {
   try {
     console.log("Creating spouse with data:", data);
 
-    // Определяем, создаем ли мы бывшего супруга или обычного
     const isFormerSpouse = data.isFormerSpouse || false;
 
     // Создаем нового супруга
     console.log("Creating new spouse...");
-    const newSpouseResponse = await axios.post(`${API_BASE_URL}/family`, {
+    const newSpouse = await apiClient.post<FamilyMember>("/family", {
       name: data.name,
       birthday: data.birthday,
-      isDivorced: isFormerSpouse, // Если это бывший супруг, то разведен
+      is_divorced: isFormerSpouse,
     });
 
-    const newSpouse = newSpouseResponse.data;
     console.log("New spouse created:", newSpouse);
 
     // Получаем актуальные данные существующего члена семьи
     console.log("Getting updated existing member data...");
-    const existingMemberResponse = await axios.get(`${API_BASE_URL}/family`);
-    const allMembers = existingMemberResponse.data;
+    const allMembers = await apiClient.get<FamilyMember[]>("/family");
 
     // Ищем существующего члена семьи по ID или по имени
     let existingMember = allMembers.find(
-      (m: any) => m.id.toString() === data.spouseId
+      (m: FamilyMember) => m.id?.toString() === data.spouseId
     );
 
     if (!existingMember && data.existingMemberName) {
       existingMember = allMembers.find(
-        (m: any) => m.name === data.existingMemberName
+        (m: FamilyMember) => m.name === data.existingMemberName
       );
     }
 
@@ -57,95 +52,59 @@ export const createSpouse = async (data: {
     if (isFormerSpouse && data.isForPair) {
       // Ищем второго члена пары
       const secondMember = allMembers.find(
-        (m: any) => m.spouse_id === existingMember.id && !m.is_divorced
+        (m: FamilyMember) => m.spouse_id === existingMember.id && !m.is_divorced
       );
 
       if (secondMember) {
         console.log("Found second member of pair:", secondMember);
 
-        // Для бывших супругов НЕ изменяем spouse_id существующих членов пары
-        // Вместо этого создаем связи в таблице связей
-
         // Создаем связь между первым членом пары и бывшим супругом
-        const relationship1Response = await axios.post(
-          `${API_BASE_URL}/relationships`,
-          {
-            member_id: existingMember.id,
-            related_id: newSpouse.id,
-            type: "former_spouse",
-            is_divorced: true,
-          }
-        );
+        await apiClient.post("/relationships", {
+          member_id: existingMember.id,
+          related_id: newSpouse.id,
+          type: "former_spouse",
+          is_divorced: true,
+        });
 
         // Создаем связь между вторым членом пары и бывшим супругом
-        const relationship2Response = await axios.post(
-          `${API_BASE_URL}/relationships`,
-          {
-            member_id: secondMember.id,
-            related_id: newSpouse.id,
-            type: "former_spouse",
-            is_divorced: true,
-          }
-        );
-
-        console.log("Former spouse relationships created for pair:", {
-          relationship1: relationship1Response.data,
-          relationship2: relationship2Response.data,
+        await apiClient.post("/relationships", {
+          member_id: secondMember.id,
+          related_id: newSpouse.id,
+          type: "former_spouse",
+          is_divorced: true,
         });
+
+        console.log("Former spouse relationships created for pair");
       }
     } else {
       // Обычная логика для одиночных членов
       if (isFormerSpouse) {
-        // Если это бывший супруг, НЕ изменяем spouse_id существующего члена
-        // Вместо этого создаем связь в новой таблице связей
+        // Создаем связь в таблице связей
         console.log(
           "Creating former spouse relationship in relationships table"
         );
 
-        // Создаем связь в таблице связей
-        const relationshipResponse = await axios.post(
-          `${API_BASE_URL}/relationships`,
-          {
-            member_id: existingMember.id,
-            related_id: newSpouse.id,
-            type: "former_spouse",
-            is_divorced: true,
-          }
-        );
+        await apiClient.post("/relationships", {
+          member_id: existingMember.id,
+          related_id: newSpouse.id,
+          type: "former_spouse",
+          is_divorced: true,
+        });
 
-        console.log(
-          "Former spouse relationship created:",
-          relationshipResponse.data
-        );
+        console.log("Former spouse relationship created");
       } else {
         // Если это текущий супруг, обновляем spouse_id
         console.log("Updating existing member with spouse_id:", newSpouse.id);
-        const updateExistingResponse = await axios.put(
-          `${API_BASE_URL}/family/${existingMember.id}`,
-          {
-            spouse_id: newSpouse.id, // Используем snake_case как в backend
-            // НЕ меняем статус развода существующего члена
-            // is_divorced остается как есть
-          }
-        );
-        console.log(
-          "Update existing member response:",
-          updateExistingResponse.data
-        );
+        await apiClient.put(`/family/${existingMember.id}`, {
+          spouse_id: newSpouse.id,
+        });
 
         // Обновляем нового супруга, устанавливая связь с существующим членом
         console.log("Updating new spouse with spouse_id:", existingMember.id);
-        const updateNewSpouseResponse = await axios.put(
-          `${API_BASE_URL}/family/${newSpouse.id}`,
-          {
-            spouse_id: existingMember.id, // Используем актуальный ID
-            is_divorced: false, // Текущий супруг не разведен
-          }
-        );
-        console.log(
-          "Update new spouse response:",
-          updateNewSpouseResponse.data
-        );
+        await apiClient.put(`/family/${newSpouse.id}`, {
+          spouse_id: existingMember.id,
+          is_divorced: false,
+        });
       }
     }
 
@@ -171,7 +130,7 @@ export const createChild = async (data: {
     const childData: any = {
       name: data.name,
       birthday: data.birthday,
-      lives_with_parents: data.livesWithParents !== false, // По умолчанию true
+      lives_with_parents: data.livesWithParents !== false,
       actual_parent_name: data.actualParentName || null,
       actual_parent_info: data.actualParentInfo || null,
     };
@@ -183,8 +142,8 @@ export const createChild = async (data: {
       childData.father_id = parseInt(data.parentId);
     }
 
-    const response = await axios.post(`${API_BASE_URL}/family`, childData);
-    return response.data;
+    const response = await apiClient.post<FamilyMember>("/family", childData);
+    return response;
   } catch (error) {
     console.error("Ошибка при создании ребенка:", error);
     throw error;
@@ -194,7 +153,7 @@ export const createChild = async (data: {
 // Функция для удаления члена семьи
 export const deleteFamilyMember = async (memberId: string): Promise<void> => {
   try {
-    await axios.delete(`${API_BASE_URL}/family/${memberId}`);
+    await apiClient.delete(`/family/${memberId}`);
   } catch (error) {
     console.error("Ошибка при удалении члена семьи:", error);
     throw error;
@@ -204,8 +163,8 @@ export const deleteFamilyMember = async (memberId: string): Promise<void> => {
 // Функция для получения всех членов семьи
 export const getAllFamilyMembers = async (): Promise<FamilyMember[]> => {
   try {
-    const response = await axios.get(`${API_BASE_URL}/family`);
-    return response.data;
+    const response = await apiClient.get<FamilyMember[]>("/family");
+    return response;
   } catch (error) {
     console.error("Ошибка при получении членов семьи:", error);
     throw error;
@@ -215,12 +174,12 @@ export const getAllFamilyMembers = async (): Promise<FamilyMember[]> => {
 // Функция для получения связей члена семьи
 export const getMemberRelationships = async (
   memberId: string
-): Promise<any[]> => {
+): Promise<FamilyRelationship[]> => {
   try {
-    const response = await axios.get(
-      `${API_BASE_URL}/relationships/${memberId}`
+    const response = await apiClient.get<FamilyRelationship[]>(
+      `/relationships/${memberId}`
     );
-    return response.data;
+    return response;
   } catch (error) {
     console.error("Ошибка при получении связей члена семьи:", error);
     return [];
@@ -249,11 +208,11 @@ export const updateMemberRelationships = async (
       updateData.father_id = parseInt(relationships.father);
     }
 
-    const response = await axios.put(
-      `${API_BASE_URL}/family/${memberId}`,
+    const response = await apiClient.put<FamilyMember>(
+      `/family/${memberId}`,
       updateData
     );
-    return response.data;
+    return response;
   } catch (error) {
     console.error("Ошибка при обновлении связей:", error);
     throw error;
@@ -264,34 +223,28 @@ export const updateMemberRelationships = async (
 export const createFormerSpouse = async (data: {
   name: string;
   birthday: string;
-  memberId: string; // ID члена семьи, для которого создаем бывшего супруга
+  memberId: string;
 }): Promise<FamilyMember> => {
   try {
     console.log("Creating former spouse with data:", data);
 
     // Создаем нового бывшего супруга
     console.log("Creating new former spouse...");
-    const newSpouseResponse = await axios.post(`${API_BASE_URL}/family`, {
+    const newSpouse = await apiClient.post<FamilyMember>("/family", {
       name: data.name,
       birthday: data.birthday,
-      isDivorced: true, // Бывший супруг разведен
+      is_divorced: true,
     });
 
-    const newSpouse = newSpouseResponse.data;
     console.log("New former spouse created:", newSpouse);
 
     // Создаем связь в таблице связей
-    const relationshipResponse = await axios.post(
-      `${API_BASE_URL}/relationships`,
-      {
-        member_id: parseInt(data.memberId),
-        related_id: newSpouse.id,
-        type: "former_spouse",
-        is_divorced: true,
-      }
-    );
-
-    console.log("Relationship created:", relationshipResponse.data);
+    await apiClient.post("/relationships", {
+      member_id: parseInt(data.memberId),
+      related_id: newSpouse.id,
+      type: "former_spouse",
+      is_divorced: true,
+    });
 
     console.log("Former spouse creation completed successfully");
     return newSpouse;

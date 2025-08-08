@@ -9,13 +9,13 @@ interface ParentInfoIconProps {
   position?: "top-left" | "top-right" | "bottom-left" | "bottom-right";
 }
 
-const IconContainer = styled.div<{ position: string }>`
+const IconContainer = styled.div<{ $position: string }>`
   position: absolute;
   z-index: 10;
   cursor: pointer;
 
-  ${({ position }) => {
-    switch (position) {
+  ${({ $position }) => {
+    switch ($position) {
       case "top-left":
         return `
           top: 5px;
@@ -78,7 +78,7 @@ export const ParentInfoIcon: React.FC<ParentInfoIconProps> = ({
   );
 
   return (
-    <IconContainer position={position}>
+    <IconContainer $position={position}>
       <Tooltip
         title={tooltipContent}
         placement="right"

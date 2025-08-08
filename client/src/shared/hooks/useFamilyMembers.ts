@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
-import axios from "axios";
 import { FamilyMember } from "../types/member";
+import { apiClient } from "../api/apiClient";
 
 export const useFamilyMembers = () => {
   const [members, setMembers] = useState<FamilyMember[]>([]);
@@ -11,8 +11,8 @@ export const useFamilyMembers = () => {
     setLoading(true);
     setError(null);
     try {
-      const response = await axios.get("http://localhost:8080/v1/family");
-      setMembers(response.data);
+      const data = await apiClient.get<FamilyMember[]>("/family");
+      setMembers(data);
     } catch (err) {
       console.error("Error fetching data:", err);
       setError("Ошибка при загрузке данных");
@@ -23,12 +23,12 @@ export const useFamilyMembers = () => {
 
   const addMember = async (memberData: Partial<FamilyMember>) => {
     try {
-      const response = await axios.post(
-        "http://localhost:8080/v1/family",
+      const response = await apiClient.post<FamilyMember>(
+        "/family",
         memberData
       );
-      setMembers((prev) => [...prev, response.data.member]);
-      return response.data.member;
+      setMembers((prev) => [...prev, response]);
+      return response;
     } catch (err) {
       console.error("Error adding member:", err);
       throw err;
@@ -40,16 +40,14 @@ export const useFamilyMembers = () => {
     memberData: Partial<FamilyMember>
   ) => {
     try {
-      const response = await axios.put(
-        `http://localhost:8080/v1/family/${id}`,
+      const response = await apiClient.put<FamilyMember>(
+        `/family/${id}`,
         memberData
       );
       setMembers((prev) =>
-        prev.map((member) =>
-          member._id === id ? response.data.member : member
-        )
+        prev.map((member) => (member.id?.toString() === id ? response : member))
       );
-      return response.data.member;
+      return response;
     } catch (err) {
       console.error("Error updating member:", err);
       throw err;
@@ -58,8 +56,10 @@ export const useFamilyMembers = () => {
 
   const deleteMember = async (id: string) => {
     try {
-      await axios.delete(`http://localhost:8080/v1/family/${id}`);
-      setMembers((prev) => prev.filter((member) => member._id !== id));
+      await apiClient.delete(`/family/${id}`);
+      setMembers((prev) =>
+        prev.filter((member) => member.id?.toString() !== id)
+      );
     } catch (err) {
       console.error("Error deleting member:", err);
       throw err;

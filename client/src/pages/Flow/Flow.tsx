@@ -19,6 +19,9 @@ import { Button } from "../../shared/ui/Button/Button";
 import { Modal } from "../../shared/ui/Modal/Modal";
 import { FamilyMember } from "../../shared/types/member";
 import AddUserForm from "../../shared/ui/AddUserForm/AddUserForm";
+import { useAuth } from "../../shared/context/AuthContext";
+import { AuthModal } from "../../shared/ui/AuthModal/AuthModal";
+import { apiClient } from "../../shared/api/apiClient";
 
 const nodeTypes = {
   pairNode: PairNode,
@@ -34,6 +37,20 @@ export const Flow = () => {
   const [edges, setEdges] = useEdgesState([]);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isFirstUser, setIsFirstUser] = useState(false);
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+
+  const { isAuthenticated, hasRole, user, logout } = useAuth();
+
+  // Добавляем отладочную информацию
+  useEffect(() => {
+    console.log("Auth Debug:", {
+      isAuthenticated,
+      user,
+      hasEditorRole: hasRole("editor"),
+      hasAdminRole: hasRole("admin"),
+      token: localStorage.getItem("token"),
+    });
+  }, [isAuthenticated, user, hasRole]);
 
   const onNodesChange = useCallback(
     (changes: NodeChange<any>[]) =>
@@ -49,13 +66,15 @@ export const Flow = () => {
 
   async function getData() {
     try {
+      console.log("Starting getData...");
+
       // Сначала проверяем количество пользователей в БД
-      const response = await fetch("http://localhost:8080/v1/family");
-      const familyMembers = await response.json();
+      const familyMembers = await apiClient.get("/family");
       const hasUsers = familyMembers && familyMembers.length > 0;
 
       console.log("Family members from DB:", familyMembers);
       console.log("Has users:", hasUsers);
+      console.log("Number of members:", familyMembers?.length);
 
       setIsFirstUser(!hasUsers);
 
@@ -63,6 +82,8 @@ export const Flow = () => {
       const [nodes, edges] = await getFamilyNodes(handleRelationshipSuccess);
       console.log("Loaded nodes:", nodes);
       console.log("Loaded edges:", edges);
+      console.log("Number of nodes:", nodes?.length);
+
       setFamilyNodes(nodes);
       setEdges(edges as any);
     } catch (error) {
@@ -76,6 +97,26 @@ export const Flow = () => {
   }, []);
 
   const handleAddUser = () => {
+    console.log("Add user clicked:", {
+      isAuthenticated,
+      hasEditorRole: hasRole("editor"),
+    });
+
+    if (!isAuthenticated) {
+      console.log("User not authenticated, showing auth modal");
+      setIsAuthModalOpen(true);
+      return;
+    }
+
+    if (!hasRole("editor")) {
+      console.log("User does not have editor role");
+      alert(
+        "У вас нет прав для добавления членов семьи. Требуется роль editor или выше."
+      );
+      return;
+    }
+
+    console.log("User can add members");
     setIsAddModalOpen(true);
   };
 
@@ -83,42 +124,87 @@ export const Flow = () => {
     try {
       console.log("Sending user data:", userData);
 
-      const response = await fetch("http://localhost:8080/v1/family", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
+      const newUser = await apiClient.post<FamilyMember>("/family", userData);
+      console.log("Received user data:", newUser);
+
+      // Создаем новый узел
+      const newNode: Node<any> = {
+        id: newUser.id!.toString(),
+        type: "defaultCustom",
+        position: { x: Math.random() * 400, y: Math.random() * 400 },
+        data: {
+          member: newUser,
+          onRelationshipSuccess: handleRelationshipSuccess,
         },
-        body: JSON.stringify(userData),
-      });
+      };
 
-      if (response.ok) {
-        const newUser = await response.json();
-        console.log("Received user data:", newUser);
-
-        // Создаем новый узел
-        const newNode: Node<any> = {
-          id: newUser.id.toString(),
-          type: "defaultCustom",
-          position: { x: Math.random() * 400, y: Math.random() * 400 },
-          data: {
-            member: newUser,
-            onRelationshipSuccess: handleRelationshipSuccess,
-          },
-        };
-
-        setFamilyNodes((nds) => [...nds, newNode]);
-        setIsAddModalOpen(false);
-        setIsFirstUser(false);
-      } else {
-        console.error("Response not ok:", response.status, response.statusText);
-      }
+      setFamilyNodes((nds) => [...nds, newNode]);
+      setIsAddModalOpen(false);
+      setIsFirstUser(false);
     } catch (error) {
       console.error("Error creating user:", error);
+      if (error instanceof Error && error.message.includes("401")) {
+        alert("Сессия истекла. Пожалуйста, войдите снова.");
+        logout();
+      }
     }
+  };
+
+  const handleAuthSuccess = () => {
+    setIsAuthModalOpen(false);
+    // Перезагружаем данные после успешной авторизации
+    getData();
   };
 
   return (
     <div style={{ height: "100%", backgroundColor: "#f8fafd" }}>
+      {/* Панель авторизации */}
+      <div
+        style={{
+          position: "absolute",
+          top: "10px",
+          right: "10px",
+          zIndex: 1001,
+          display: "flex",
+          gap: "10px",
+          alignItems: "center",
+        }}
+      >
+        {isAuthenticated ? (
+          <>
+            <span
+              style={{
+                fontSize: "14px",
+                color: "#666",
+                backgroundColor: "white",
+                padding: "5px 10px",
+                borderRadius: "4px",
+                boxShadow: "0 1px 3px rgba(0,0,0,0.1)",
+              }}
+            >
+              {user?.username} ({user?.role})
+            </span>
+            <Button
+              type="default"
+              size="small"
+              onClick={logout}
+              style={{ fontSize: "12px" }}
+            >
+              Выйти
+            </Button>
+          </>
+        ) : (
+          <Button
+            type="primary"
+            size="small"
+            onClick={() => setIsAuthModalOpen(true)}
+            style={{ fontSize: "12px" }}
+          >
+            Войти
+          </Button>
+        )}
+      </div>
+
       <ReactFlow
         nodes={familyNodes}
         edges={edges}
@@ -133,48 +219,73 @@ export const Flow = () => {
         </div>
       </ReactFlow>
 
-      {/* Кнопка добавления пользователя */}
-      {isFirstUser ? (
-        // Если нет пользователей - большая кнопка в центре
+      {/* Информационное сообщение для неавторизованных пользователей */}
+      {!isAuthenticated && (
         <div
           style={{
             position: "absolute",
-            top: "50%",
+            bottom: "20px",
             left: "50%",
-            transform: "translate(-50%, -50%)",
+            transform: "translateX(-50%)",
             zIndex: 1000,
+            backgroundColor: "rgba(255, 255, 255, 0.9)",
+            padding: "10px 20px",
+            borderRadius: "20px",
+            boxShadow: "0 2px 8px rgba(0,0,0,0.1)",
+            fontSize: "14px",
+            color: "#666",
           }}
         >
-          <Button
-            type="primary"
-            size="large"
-            onClick={handleAddUser}
-            style={{ fontSize: "18px", padding: "15px 30px" }}
-          >
-            Создать первого члена семьи
-          </Button>
+          Для добавления и редактирования членов семьи войдите в систему
         </div>
-      ) : (
-        // Если есть пользователи - маленькая кнопка в углу
-        <div
-          style={{
-            position: "absolute",
-            top: "20px",
-            right: "700px",
-            display: "flex",
-            justifyContent: "flex-end",
-            zIndex: 1000,
-          }}
-        >
-          <Button
-            type="primary"
-            size="small"
-            onClick={handleAddUser}
-            style={{ borderRadius: "50%", width: "50px", height: "50px" }}
-          >
-            +
-          </Button>
-        </div>
+      )}
+
+      {/* Кнопка добавления пользователя - показываем только авторизованным пользователям с правами editor */}
+      {isAuthenticated && hasRole("editor") && (
+        <>
+          {isFirstUser ? (
+            // Если нет пользователей - большая кнопка в центре
+            <div
+              style={{
+                position: "absolute",
+                top: "50%",
+                left: "50%",
+                transform: "translate(-50%, -50%)",
+                zIndex: 1000,
+              }}
+            >
+              <Button
+                type="primary"
+                size="large"
+                onClick={handleAddUser}
+                style={{ fontSize: "18px", padding: "15px 30px" }}
+              >
+                Создать первого члена семьи
+              </Button>
+            </div>
+          ) : (
+            // Если есть пользователи - маленькая кнопка в углу
+            <div
+              style={{
+                position: "absolute",
+                top: "20px",
+                left: "20px",
+                display: "flex",
+                justifyContent: "flex-end",
+                zIndex: 1000,
+              }}
+            >
+              <Button
+                type="primary"
+                size="small"
+                onClick={handleAddUser}
+                style={{ borderRadius: "50%", width: "50px", height: "50px" }}
+              >
+                +
+              </Button>
+            </div>
+          )}
+        </>
       )}
 
       {/* Модальное окно добавления пользователя */}
@@ -192,6 +303,13 @@ export const Flow = () => {
           existingMembers={[]}
         />
       </Modal>
+
+      {/* Модальное окно авторизации */}
+      <AuthModal
+        isOpen={isAuthModalOpen}
+        onClose={() => setIsAuthModalOpen(false)}
+        onSuccess={handleAuthSuccess}
+      />
     </div>
   );
 };
